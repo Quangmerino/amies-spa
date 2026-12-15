@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Amies Spa &amp; Beauty</title>
+    <script>
+      // GitHub Pages fallback: old/clean links such as /<repo>/dich-vu/<id>
+      // are rewritten to the HashRouter equivalent /<repo>/#/dich-vu/<id>.
+      (function () {
+        var l = window.location;
+        var known = ['dich-vu', 'my-pham'];
+        var segs = l.pathname.split('/');
+        var idx = -1;
+        for (var i = 0; i < segs.length; i++) {
+          if (known.indexOf(segs[i]) !== -1) { idx = i; break; }
+        }
+        var base;
+        var rest = '';
+        if (idx !== -1) {
+          base = segs.slice(0, idx).join('/') + '/';
+          rest = segs.slice(idx).filter(function (s) { return s !== ''; }).join('/');
+        } else {
+          // Unknown path: on a *.github.io project site, keep the repo segment.
+          var first = segs[1] || '';
+          var isProjectSite = /\.github\.io$/i.test(l.hostname) && first && segs.length > 2;
+          base = isProjectSite ? '/' + first + '/' : '/';
+        }
+        if (base.charAt(0) !== '/') base = '/' + base;
+        // Avoid a no-op/looping redirect if the base itself is missing.
+        if (idx === -1 && base === l.pathname) base = '/';
+        l.replace(base + '#/' + rest + l.search);
+      })();
+    </script>
+  </head>
+  <body>
+    <p style="font-family:sans-serif;text-align:center;padding:40px 16px">
+      Đang chuyển hướng… <a href="./">Về trang chủ Amies Spa &amp; Beauty</a>
+    </p>
+  </body>
+</html>
