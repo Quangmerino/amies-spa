@@ -50,11 +50,26 @@ type Product = {
   displayPriority?: number;
 };
 
+type ContactInfo = {
+  spaName: string;
+  spaPhone: string;
+  spaZaloPhone: string;
+  spaAddress?: string;
+};
+
 type CatalogError = 'config' | 'load' | null;
 
 type CatalogData = {
   services: Service[];
   products: Product[];
+  contact: ContactInfo;
+};
+
+const DEFAULT_CONTACT: ContactInfo = {
+  spaName: 'Amies Spa & Beauty',
+  spaPhone: '0986815590',
+  spaZaloPhone: '0986815590',
+  spaAddress: '',
 };
 
 const LABELS: Record<string, string> = {
@@ -70,6 +85,14 @@ const LABELS: Record<string, string> = {
 
 const BRAND_TITLE = 'Amies Spa & Beauty';
 const MESSENGER_URL = 'https://www.facebook.com/amiespa.beauty';
+
+const formatPhoneDisplay = (raw: string): string => {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (digits.length === 10) {
+    return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
+  }
+  return raw || '0986 815 590';
+};
 
 const money = (n: number) =>
   new Intl.NumberFormat('vi-VN', {
@@ -93,8 +116,10 @@ const formatPriceOrContact = (price: number): string => {
   return money(value);
 };
 
-const zaloUrl = (text: string) =>
-  `https://zalo.me/0986815590?text=${encodeURIComponent(text)}`;
+const zaloUrl = (text: string, zaloPhone = DEFAULT_CONTACT.spaZaloPhone) => {
+  const digits = (zaloPhone || DEFAULT_CONTACT.spaZaloPhone).replace(/\D/g, '');
+  return `https://zalo.me/${digits || '0986815590'}?text=${encodeURIComponent(text)}`;
+};
 
 const normalizeVi = (value: string): string =>
   (value || '')
@@ -124,11 +149,13 @@ async function fetchCatalog(force = false): Promise<CatalogData> {
   }
 
   catalogPromise = (async () => {
-    const [{ initializeApp, getApps }, { collection, getDocs, getFirestore }] =
-      await Promise.all([
-        import('firebase/app'),
-        import('firebase/firestore'),
-      ]);
+    const [
+      { initializeApp, getApps },
+      { collection, doc, getDoc, getDocs, getFirestore },
+    ] = await Promise.all([
+      import('firebase/app'),
+      import('firebase/firestore'),
+    ]);
 
     const app =
       getApps()[0] ||
@@ -140,10 +167,22 @@ async function fetchCatalog(force = false): Promise<CatalogData> {
       });
 
     const db = getFirestore(app);
-    const [ss, ps] = await Promise.all([
+    const [ss, ps, contactSnap] = await Promise.all([
       getDocs(collection(db, 'publicCatalog', 'services', 'items')),
       getDocs(collection(db, 'publicCatalog', 'products', 'items')),
+      getDoc(doc(db, 'publicCatalog', 'contact', 'items', 'main')).catch(() => null),
     ]);
+
+    const rawContact = contactSnap?.exists()
+      ? (contactSnap.data() as Partial<ContactInfo>)
+      : {};
+    const contact: ContactInfo = {
+      spaName: rawContact.spaName || DEFAULT_CONTACT.spaName,
+      spaPhone: rawContact.spaPhone || DEFAULT_CONTACT.spaPhone,
+      spaZaloPhone:
+        rawContact.spaZaloPhone || rawContact.spaPhone || DEFAULT_CONTACT.spaZaloPhone,
+      spaAddress: rawContact.spaAddress || '',
+    };
 
     const data: CatalogData = {
       services: ss.docs
@@ -152,6 +191,7 @@ async function fetchCatalog(force = false): Promise<CatalogData> {
       products: ps.docs
         .map((d) => d.data() as Product)
         .sort((a, b) => (b.displayPriority || 0) - (a.displayPriority || 0)),
+      contact,
     };
     catalogCache = data;
     return data;
@@ -172,6 +212,9 @@ function useCatalog() {
   const [products, setProducts] = useState<Product[]>(
     () => catalogCache?.products || []
   );
+  const [contact, setContact] = useState<ContactInfo>(
+    () => catalogCache?.contact || DEFAULT_CONTACT
+  );
   const [loading, setLoading] = useState(!catalogCache);
   const [error, setError] = useState<CatalogError>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -189,6 +232,7 @@ function useCatalog() {
         if (!alive) return;
         setServices(data.services);
         setProducts(data.products);
+        setContact(data.contact);
         setError(null);
       })
       .catch((e: unknown) => {
@@ -208,7 +252,7 @@ function useCatalog() {
 
   const retry = () => setReloadTick((t) => t + 1);
 
-  return { services, products, loading, error, retry };
+  return { services, products, contact, loading, error, retry };
 }
 
 function usePageTitle(title: string) {
@@ -315,6 +359,7 @@ function CardSkeletons({
 function Header() {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
+  const { contact } = useCatalog();
 
   useEffect(() => {
     setOpen(false);
@@ -361,7 +406,10 @@ function Header() {
         </button>
         <a
           className="nav-cta"
-          href={zaloUrl('Xin chào Amies Spa, mình muốn được tư vấn dịch vụ.')}
+          href={zaloUrl(
+            `Xin chào ${contact.spaName}, mình muốn được tư vấn dịch vụ.`,
+            contact.spaZaloPhone
+          )}
           target="_blank"
           rel="noreferrer"
         >
@@ -373,6 +421,12 @@ function Header() {
 }
 
 function Footer() {
+  const { contact } = useCatalog();
+  const telDigits = (contact.spaPhone || DEFAULT_CONTACT.spaPhone).replace(/\D/g, '');
+  const mapQuery = contact.spaAddress
+    ? encodeURIComponent(`${contact.spaName} ${contact.spaAddress}`)
+    : encodeURIComponent(contact.spaName);
+
   return (
     <footer id="about">
       <div>
@@ -387,27 +441,28 @@ function Footer() {
         <p>Chăm sóc bạn bằng sự dịu dàng và chuyên môn.</p>
       </div>
       <div className="foot-links">
-        <a href="tel:0986815590">
-          <Phone size={15} /> 0986 815 590
+        <a href={`tel:${telDigits || '0986815590'}`}>
+          <Phone size={15} /> {formatPhoneDisplay(contact.spaPhone)}
         </a>
         <a
-          href="https://maps.google.com/?q=Amies+Spa+Beauty"
+          href={`https://maps.google.com/?q=${mapQuery}`}
           target="_blank"
           rel="noreferrer"
         >
-          <MapPin size={15} /> Liên hệ Amies Spa
+          <MapPin size={15} /> {contact.spaAddress || `Liên hệ ${contact.spaName}`}
         </a>
         <a href={MESSENGER_URL} target="_blank" rel="noreferrer">
           <MessageCircle size={15} /> Facebook Messenger
         </a>
       </div>
-      <small>© {new Date().getFullYear()} Amies Spa &amp; Beauty</small>
+      <small>© {new Date().getFullYear()} {contact.spaName}</small>
     </footer>
   );
 }
 
 function Contact({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
+  const { contact } = useCatalog();
 
   const handleZaloClick = () => {
     if (navigator.clipboard?.writeText) {
@@ -428,7 +483,7 @@ function Contact({ text }: { text: string }) {
       <div className="contact-row">
         <a
           className="btn btn-rose"
-          href={zaloUrl(text)}
+          href={zaloUrl(text, contact.spaZaloPhone)}
           target="_blank"
           rel="noreferrer"
           onClick={handleZaloClick}
@@ -994,7 +1049,7 @@ function Products() {
 
 function ProductDetail() {
   const { id } = useParams();
-  const { products, loading, error, retry } = useCatalog();
+  const { products, contact, loading, error, retry } = useCatalog();
   const [copied, setCopied] = useState(false);
   const p = products.find((x) => x.id === id);
 
@@ -1083,7 +1138,7 @@ function ProductDetail() {
             </div>
             <a
               className="btn btn-rose buy"
-              href={zaloUrl(message)}
+              href={zaloUrl(message, contact.spaZaloPhone)}
               target="_blank"
               rel="noreferrer"
               onClick={handleBuyZalo}
